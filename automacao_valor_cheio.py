@@ -36,6 +36,7 @@ Regra de valor:
 from __future__ import annotations
 
 import argparse
+import os
 import re
 import sys
 import unicodedata
@@ -57,6 +58,7 @@ DEFAULT_ABA_PAGINA = "Página1"
 DEFAULT_ABA_MENSALIDADES = "7x - 2705 - 2026"
 DEFAULT_SAIDA_DIR = "saida"
 DEFAULT_LOGS_DIR = "logs"
+DEFAULT_RESULTADOS_DIR = "Automacao_Valor_Cheio_Resultados"
 
 COLUNAS_OBRIGATORIAS = {
     "chave": ["chave"],
@@ -94,6 +96,55 @@ SERIES_POR_ETAPA = {
 def print_fase(msg: str) -> None:
     agora = datetime.now().strftime("%H:%M:%S")
     print(f"[{agora}] {msg}", flush=True)
+
+
+def obter_area_de_trabalho() -> Path:
+    """Encontra a Area de Trabalho do usuario de forma simples e tolerante.
+
+    No Windows em portugues pode ser "Desktop" ou "Área de Trabalho".
+    Se o usuario usa OneDrive, tambem testamos esses caminhos.
+    """
+    candidatos: List[Path] = []
+
+    userprofile = os.environ.get("USERPROFILE")
+    onedrive = os.environ.get("OneDrive") or os.environ.get("ONEDRIVE")
+
+    if userprofile:
+        base = Path(userprofile)
+        candidatos.extend([
+            base / "Desktop",
+            base / "Área de Trabalho",
+            base / "OneDrive" / "Desktop",
+            base / "OneDrive" / "Área de Trabalho",
+        ])
+
+    if onedrive:
+        base = Path(onedrive)
+        candidatos.extend([base / "Desktop", base / "Área de Trabalho"])
+
+    home = Path.home()
+    candidatos.extend([
+        home / "Desktop",
+        home / "Área de Trabalho",
+        home / "OneDrive" / "Desktop",
+        home / "OneDrive" / "Área de Trabalho",
+    ])
+
+    for candidato in candidatos:
+        if candidato.exists() and candidato.is_dir():
+            return candidato
+
+    # Fallback: se nao encontrar, usa a pasta do usuario.
+    return home
+
+
+def obter_pasta_resultados() -> Path:
+    """Pasta unica, facil de encontrar, para saidas e logs."""
+    pasta = obter_area_de_trabalho() / DEFAULT_RESULTADOS_DIR
+    pasta.mkdir(parents=True, exist_ok=True)
+    (pasta / DEFAULT_SAIDA_DIR).mkdir(parents=True, exist_ok=True)
+    (pasta / DEFAULT_LOGS_DIR).mkdir(parents=True, exist_ok=True)
+    return pasta
 
 
 def normalizar_texto(valor: Any) -> str:
@@ -662,10 +713,65 @@ def salvar_log(logs: List[Dict[str, Any]], caminho_log: Path) -> None:
 # =========================
 # INTERFACE SIMPLES FASE 2
 # =========================
+def selecionar_aba_mensalidades_interface(root, caminho_mensalidades: Path) -> str:
+    """Mostra um select com as abas existentes na planilha de mensalidades."""
+    print_fase("Lendo lista de abas da planilha de mensalidades...")
+    wb_temp = load_workbook(caminho_mensalidades, read_only=True, data_only=True)
+    abas = list(wb_temp.sheetnames)
+    wb_temp.close()
+
+    if not abas:
+        raise ValueError("A planilha de mensalidades nao possui abas.")
+
+    import tkinter as tk
+    from tkinter import ttk
+
+    selecionada = {"valor": None}
+    janela = tk.Toplevel(root)
+    janela.title("Selecionar aba de mensalidades")
+    janela.geometry("520x170")
+    janela.resizable(False, False)
+    janela.grab_set()
+
+    tk.Label(
+        janela,
+        text="Selecione a aba que contem as mensalidades:",
+        font=("Segoe UI", 10),
+    ).pack(pady=(18, 8))
+
+    combo = ttk.Combobox(janela, values=abas, state="readonly", width=58)
+    combo.pack(pady=5)
+
+    aba_padrao = DEFAULT_ABA_MENSALIDADES if DEFAULT_ABA_MENSALIDADES in abas else abas[0]
+    combo.set(aba_padrao)
+
+    def confirmar() -> None:
+        selecionada["valor"] = combo.get()
+        janela.destroy()
+
+    def cancelar() -> None:
+        selecionada["valor"] = None
+        janela.destroy()
+
+    botoes = tk.Frame(janela)
+    botoes.pack(pady=18)
+    ttk.Button(botoes, text="Processar com esta aba", command=confirmar).pack(side="left", padx=8)
+    ttk.Button(botoes, text="Cancelar", command=cancelar).pack(side="left", padx=8)
+
+    janela.protocol("WM_DELETE_WINDOW", cancelar)
+    root.wait_window(janela)
+
+    if not selecionada["valor"]:
+        raise ValueError("Nenhuma aba de mensalidades selecionada.")
+
+    print_fase(f"Aba selecionada: {selecionada['valor']}")
+    return str(selecionada["valor"])
+
+
 def executar_com_interface() -> Tuple[Path, Path]:
     print_fase("Abrindo interface simples de selecao de arquivos...")
     import tkinter as tk
-    from tkinter import filedialog, messagebox, simpledialog
+    from tkinter import filedialog, messagebox
 
     root = tk.Tk()
     root.withdraw()
@@ -684,13 +790,14 @@ def executar_com_interface() -> Tuple[Path, Path]:
     if not mensalidades:
         raise ValueError("Nenhuma planilha de mensalidades selecionada.")
 
-    aba_mensalidades = simpledialog.askstring(
-        "Aba de mensalidades",
-        "Informe o nome da aba de mensalidades:",
-        initialvalue=DEFAULT_ABA_MENSALIDADES,
+    aba_mensalidades = selecionar_aba_mensalidades_interface(root, Path(mensalidades))
+
+    pasta_resultados = obter_pasta_resultados()
+    messagebox.showinfo(
+        "Pasta de resultados",
+        "Os arquivos prontos e logs serao salvos em:\n"
+        f"{pasta_resultados}",
     )
-    if not aba_mensalidades:
-        raise ValueError("Aba de mensalidades nao informada.")
 
     saida, log = executar_processamento(
         caminho_escalonamento=Path(escalonamento),
@@ -725,9 +832,10 @@ def executar_processamento(
     if not caminho_mensalidades.exists():
         raise FileNotFoundError(f"Planilha de mensalidades nao encontrada: {caminho_mensalidades}")
 
-    base_dir = caminho_escalonamento.parent
-    pasta_saida = pasta_saida or base_dir / DEFAULT_SAIDA_DIR
-    pasta_logs = pasta_logs or base_dir / DEFAULT_LOGS_DIR
+    pasta_resultados = obter_pasta_resultados()
+    print_fase(f"Pasta de resultados: {pasta_resultados}")
+    pasta_saida = pasta_saida or pasta_resultados / DEFAULT_SAIDA_DIR
+    pasta_logs = pasta_logs or pasta_resultados / DEFAULT_LOGS_DIR
     timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
 
     saida = pasta_saida / f"{caminho_escalonamento.stem}_processada_{timestamp}.xlsx"
