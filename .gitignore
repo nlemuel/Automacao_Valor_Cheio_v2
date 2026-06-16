@@ -1,80 +1,36 @@
-# ====================================
-# Python
-# ====================================
-
-__pycache__/
-*.pyc
-*.pyo
-*.pyd
-
-.venv/
-venv/
-env/
-
-# ====================================
-# IDE
-# ====================================
-
-.vscode/
-.idea/
-
-# ====================================
 # PyInstaller
-# ====================================
-
 build/
 dist/
-
 *.spec
 
-# ====================================
-# Logs
-# ====================================
+# Executáveis locais
+*.exe
 
+# Saídas da automação
 logs/
-*.log
-
-# ====================================
-# Arquivos gerados pela automação
-# ====================================
-
 saida/
+Automacao_Valor_Cheio_Resultados/
 
-# ====================================
-# Entradas reais do cliente
-# ====================================
-
+# Entradas reais
 entrada/*.xlsx
 entrada/*.xlsm
 entrada/*.xls
-
-# Mantém a pasta no Git
 !entrada/.gitkeep
 
-# ====================================
-# Resultados na Área de Trabalho
-# (caso alguém rode localmente)
-# ====================================
-
-Automacao_Valor_Cheio_Resultados/
-
-# ====================================
-# Excel temporário
-# ====================================
-
+# Temporários Excel
 ~$*.xlsx
 ~$*.xlsm
 ~$*.xls
 
-# ====================================
-# Windows
-# ====================================
+# Python
+__pycache__/
+*.pyc
+.venv/
+venv/
 
+# IDE / SO
+.vscode/
+.idea/
+.DS_Store
 Thumbs.db
 Desktop.ini
-
-# ====================================
-# Mac
-# ====================================
-
-.DS_Store

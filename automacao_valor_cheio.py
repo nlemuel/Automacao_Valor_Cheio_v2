@@ -882,14 +882,12 @@ def parse_args() -> argparse.Namespace:
 
 def main() -> None:
     args = parse_args()
+
     try:
-        if args.interface:
+        # Se abriu o .exe com dois cliques, sem argumentos, abre a interface
+        if args.interface or (not args.escalonamento and not args.mensalidades):
             executar_com_interface()
             return
-
-        if not args.escalonamento or not args.mensalidades:
-            print("ERRO: informe --escalonamento e --mensalidades, ou use --interface.", file=sys.stderr)
-            sys.exit(2)
 
         executar_processamento(
             caminho_escalonamento=Path(args.escalonamento),
@@ -899,6 +897,7 @@ def main() -> None:
             pasta_saida=Path(args.saida_dir) if args.saida_dir else None,
             pasta_logs=Path(args.logs_dir) if args.logs_dir else None,
         )
+
     except Exception as exc:
         print_fase("ERRO DURANTE O PROCESSAMENTO")
         print_fase(str(exc))
